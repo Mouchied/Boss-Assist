@@ -51,11 +51,12 @@
     <div class="game-container">
         <canvas id="gameCanvas" width="400" height="600"></canvas>
         <div class="score-container">
-            Score: <span id="score">0</span>
+            Score: <span id="score">0</span> | High Score: <span id="highScore">0</span>
         </div>
         <div class="instructions">
-            Use ← → Arrow Keys or A/D to move<br>
-            Avoid the obstacles!
+            Use ← → Arrow Keys, A/D, or Touch to move<br>
+            Collect power-ups: <span style="color: #00d4ff;">Shield</span>, <span style="color: #ffaa00;">Slow-Mo</span>, <span style="color: #ff00ff;">2x Score</span><br>
+            Press P to pause
         </div>
     </div>
 
@@ -63,11 +64,14 @@
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
         const scoreElement = document.getElementById('score');
+        const highScoreElement = document.getElementById('highScore');
 
         // Game state
         let gameRunning = true;
+        let gamePaused = false;
         let score = 0;
         let frameCount = 0;
+        let highScore = localStorage.getItem('highScore') || 0;
 
         // Player (falling block)
         const player = {
@@ -88,14 +92,59 @@
         // Controls
         const keys = {};
 
+        // Power-ups
+        const powerUps = [];
+        let hasShield = false;
+        let slowMotionActive = false;
+        let scoreMultiplier = 1;
+        let powerUpTimer = 0;
+
+        // Particles for visual effects
+        const particles = [];
+
         // Event listeners
         document.addEventListener('keydown', (e) => {
             keys[e.key] = true;
+
+            // Pause toggle
+            if ((e.key === 'p' || e.key === 'P') && gameRunning) {
+                gamePaused = !gamePaused;
+            }
         });
 
         document.addEventListener('keyup', (e) => {
             keys[e.key] = false;
         });
+
+        // Touch controls for mobile
+        let touchStartX = 0;
+        let touchCurrentX = 0;
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            touchStartX = e.touches[0].clientX;
+            touchCurrentX = touchStartX;
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            touchCurrentX = e.touches[0].clientX;
+            const diff = touchCurrentX - touchStartX;
+
+            if (diff > 5) {
+                keys['ArrowRight'] = true;
+                keys['ArrowLeft'] = false;
+            } else if (diff < -5) {
+                keys['ArrowLeft'] = true;
+                keys['ArrowRight'] = false;
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchend', (e) => {
+            e.preventDefault();
+            keys['ArrowLeft'] = false;
+            keys['ArrowRight'] = false;
+        }, { passive: false });
 
         // Create obstacle
         function createObstacle() {
@@ -109,6 +158,37 @@
                 height: 30,
                 speed: obstacleSpeed
             });
+        }
+
+        // Create power-up
+        function createPowerUp() {
+            const types = ['shield', 'slowmo', 'multiplier'];
+            const type = types[Math.floor(Math.random() * types.length)];
+            const x = Math.random() * (canvas.width - 30);
+
+            powerUps.push({
+                x: x,
+                y: canvas.height,
+                width: 30,
+                height: 30,
+                speed: obstacleSpeed,
+                type: type
+            });
+        }
+
+        // Create particles
+        function createParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4,
+                    life: 30,
+                    color: color,
+                    size: Math.random() * 3 + 2
+                });
+            }
         }
 
         // Update player position
@@ -132,14 +212,16 @@
 
         // Update obstacles
         function updateObstacles() {
+            const speedMultiplier = slowMotionActive ? 0.5 : 1;
+
             // Move obstacles up (since player is falling down)
             for (let i = obstacles.length - 1; i >= 0; i--) {
-                obstacles[i].y -= obstacles[i].speed;
+                obstacles[i].y -= obstacles[i].speed * speedMultiplier;
 
                 // Remove obstacles that go off screen
                 if (obstacles[i].y + obstacles[i].height < 0) {
                     obstacles.splice(i, 1);
-                    score += 10;
+                    score += 10 * scoreMultiplier;
                     scoreElement.textContent = score;
                 }
             }
@@ -149,14 +231,91 @@
                 createObstacle();
             }
 
+            // Create power-ups occasionally
+            if (frameCount % 300 === 0) {
+                createPowerUp();
+            }
+
             // Increase difficulty over time
             if (score > 0 && score % 100 === 0 && obstacleFrequency > 30) {
                 obstacleFrequency -= 1;
             }
         }
 
+        // Update power-ups
+        function updatePowerUps() {
+            const speedMultiplier = slowMotionActive ? 0.5 : 1;
+
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                powerUps[i].y -= powerUps[i].speed * speedMultiplier;
+
+                // Remove power-ups that go off screen
+                if (powerUps[i].y + powerUps[i].height < 0) {
+                    powerUps.splice(i, 1);
+                }
+            }
+
+            // Handle power-up timers
+            if (powerUpTimer > 0) {
+                powerUpTimer--;
+                if (powerUpTimer === 0) {
+                    hasShield = false;
+                    slowMotionActive = false;
+                    scoreMultiplier = 1;
+                }
+            }
+        }
+
+        // Update particles
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].x += particles[i].vx;
+                particles[i].y += particles[i].vy;
+                particles[i].life--;
+
+                if (particles[i].life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        // Check power-up collision
+        function checkPowerUpCollision() {
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                const powerUp = powerUps[i];
+                if (player.x < powerUp.x + powerUp.width &&
+                    player.x + player.width > powerUp.x &&
+                    player.y < powerUp.y + powerUp.height &&
+                    player.y + player.height > powerUp.y) {
+
+                    // Activate power-up
+                    powerUpTimer = 300; // 5 seconds at 60fps
+
+                    // Create particles based on power-up type
+                    let particleColor;
+                    if (powerUp.type === 'shield') {
+                        hasShield = true;
+                        particleColor = '#00d4ff';
+                    } else if (powerUp.type === 'slowmo') {
+                        slowMotionActive = true;
+                        particleColor = '#ffaa00';
+                    } else if (powerUp.type === 'multiplier') {
+                        scoreMultiplier = 2;
+                        particleColor = '#ff00ff';
+                    }
+
+                    createParticles(powerUp.x + powerUp.width / 2, powerUp.y + powerUp.height / 2, particleColor, 15);
+                    powerUps.splice(i, 1);
+                }
+            }
+        }
+
         // Check collision
         function checkCollision() {
+            if (hasShield) {
+                return false; // Shield protects from collision
+            }
+
             for (let obstacle of obstacles) {
                 if (player.x < obstacle.x + obstacle.width &&
                     player.x + player.width > obstacle.x &&
@@ -170,6 +329,17 @@
 
         // Draw player
         function drawPlayer() {
+            // Shield effect
+            if (hasShield) {
+                ctx.strokeStyle = '#00d4ff';
+                ctx.lineWidth = 3;
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = '#00d4ff';
+                ctx.beginPath();
+                ctx.arc(player.x + player.width / 2, player.y + player.height / 2, player.width, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
             // Player glow effect
             ctx.shadowBlur = 15;
             ctx.shadowColor = '#00ff88';
@@ -194,6 +364,84 @@
             ctx.shadowBlur = 0;
         }
 
+        // Draw power-ups
+        function drawPowerUps() {
+            for (let powerUp of powerUps) {
+                // Different colors for different power-ups
+                if (powerUp.type === 'shield') {
+                    ctx.fillStyle = '#00d4ff';
+                    ctx.shadowColor = '#00d4ff';
+                } else if (powerUp.type === 'slowmo') {
+                    ctx.fillStyle = '#ffaa00';
+                    ctx.shadowColor = '#ffaa00';
+                } else if (powerUp.type === 'multiplier') {
+                    ctx.fillStyle = '#ff00ff';
+                    ctx.shadowColor = '#ff00ff';
+                }
+
+                ctx.shadowBlur = 15;
+                ctx.fillRect(powerUp.x, powerUp.y, powerUp.width, powerUp.height);
+
+                // Draw icon inside
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const icon = powerUp.type === 'shield' ? 'S' : powerUp.type === 'slowmo' ? 'T' : 'X2';
+                ctx.fillText(icon, powerUp.x + powerUp.width / 2, powerUp.y + powerUp.height / 2);
+            }
+
+            ctx.shadowBlur = 0;
+        }
+
+        // Draw pause overlay
+        function drawPauseOverlay() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2);
+
+            ctx.font = '20px Arial';
+            ctx.fillText('Press P to resume', canvas.width / 2, canvas.height / 2 + 50);
+        }
+
+        // Draw active power-up indicators
+        function drawPowerUpIndicators() {
+            let yOffset = 20;
+            ctx.font = '16px Arial';
+            ctx.textAlign = 'left';
+
+            if (hasShield) {
+                ctx.fillStyle = '#00d4ff';
+                ctx.fillText('🛡️ Shield Active', 10, yOffset);
+                yOffset += 25;
+            }
+            if (slowMotionActive) {
+                ctx.fillStyle = '#ffaa00';
+                ctx.fillText('⏱️ Slow Motion', 10, yOffset);
+                yOffset += 25;
+            }
+            if (scoreMultiplier > 1) {
+                ctx.fillStyle = '#ff00ff';
+                ctx.fillText('✨ Score x2', 10, yOffset);
+            }
+        }
+
+        // Draw particles
+        function drawParticles() {
+            for (let particle of particles) {
+                ctx.fillStyle = particle.color;
+                ctx.globalAlpha = particle.life / 30;
+                ctx.beginPath();
+                ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+        }
+
         // Draw game over screen
         function drawGameOver() {
             ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
@@ -202,13 +450,23 @@
             ctx.fillStyle = '#fff';
             ctx.font = 'bold 48px Arial';
             ctx.textAlign = 'center';
-            ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 30);
+            ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 60);
 
             ctx.font = '24px Arial';
-            ctx.fillText(`Final Score: ${score}`, canvas.width / 2, canvas.height / 2 + 20);
+            ctx.fillText(`Final Score: ${score}`, canvas.width / 2, canvas.height / 2 - 10);
 
+            // High score
+            if (score > highScore) {
+                ctx.fillStyle = '#ffd700';
+                ctx.fillText('🏆 NEW HIGH SCORE! 🏆', canvas.width / 2, canvas.height / 2 + 30);
+            } else {
+                ctx.fillStyle = '#fff';
+                ctx.fillText(`High Score: ${highScore}`, canvas.width / 2, canvas.height / 2 + 30);
+            }
+
+            ctx.fillStyle = '#fff';
             ctx.font = '20px Arial';
-            ctx.fillText('Press SPACE to restart', canvas.width / 2, canvas.height / 2 + 60);
+            ctx.fillText('Press SPACE to restart', canvas.width / 2, canvas.height / 2 + 80);
         }
 
         // Game loop
@@ -216,21 +474,41 @@
             // Clear canvas
             ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-            if (gameRunning) {
+            if (gameRunning && !gamePaused) {
                 // Update
                 updatePlayer();
                 updateObstacles();
+                updatePowerUps();
+                updateParticles();
+                checkPowerUpCollision();
 
                 // Check collision
                 if (checkCollision()) {
                     gameRunning = false;
+
+                    // Update high score
+                    if (score > highScore) {
+                        highScore = score;
+                        localStorage.setItem('highScore', highScore);
+                    }
                 }
 
                 // Draw
                 drawPlayer();
                 drawObstacles();
+                drawPowerUps();
+                drawParticles();
+                drawPowerUpIndicators();
 
                 frameCount++;
+            } else if (gamePaused) {
+                // Draw game state
+                drawPlayer();
+                drawObstacles();
+                drawPowerUps();
+                drawParticles();
+                drawPowerUpIndicators();
+                drawPauseOverlay();
             } else {
                 // Draw everything one last time
                 drawPlayer();
@@ -242,12 +520,19 @@
                     if (e.key === ' ') {
                         // Reset game
                         gameRunning = true;
+                        gamePaused = false;
                         score = 0;
                         frameCount = 0;
                         obstacles.length = 0;
+                        powerUps.length = 0;
+                        particles.length = 0;
                         player.x = canvas.width / 2 - 20;
                         player.y = 50;
                         obstacleFrequency = 90;
+                        hasShield = false;
+                        slowMotionActive = false;
+                        scoreMultiplier = 1;
+                        powerUpTimer = 0;
                         scoreElement.textContent = score;
 
                         document.removeEventListener('keydown', restart);
@@ -257,6 +542,9 @@
 
             requestAnimationFrame(gameLoop);
         }
+
+        // Initialize high score display
+        highScoreElement.textContent = highScore;
 
         // Start game
         gameLoop();
