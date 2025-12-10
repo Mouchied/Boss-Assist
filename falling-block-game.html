@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Falling Block Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+        }
+
+        .game-container {
+            text-align: center;
+        }
+
+        canvas {
+            background: #1a1a2e;
+            border: 4px solid #fff;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        }
+
+        .score-container {
+            margin-top: 20px;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        .instructions {
+            margin-top: 15px;
+            color: white;
+            font-size: 16px;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5);
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+        <div class="score-container">
+            Score: <span id="score">0</span>
+        </div>
+        <div class="instructions">
+            Use ← → Arrow Keys or A/D to move<br>
+            Avoid the obstacles!
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+
+        // Game state
+        let gameRunning = true;
+        let score = 0;
+        let frameCount = 0;
+
+        // Player (falling block)
+        const player = {
+            x: canvas.width / 2 - 20,
+            y: 50,
+            width: 40,
+            height: 40,
+            speed: 4,
+            velocityX: 0,
+            fallSpeed: 2
+        };
+
+        // Obstacles
+        const obstacles = [];
+        const obstacleSpeed = 2;
+        let obstacleFrequency = 90; // frames between obstacles
+
+        // Controls
+        const keys = {};
+
+        // Event listeners
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Create obstacle
+        function createObstacle() {
+            const width = Math.random() * 60 + 40; // 40-100px wide
+            const x = Math.random() * (canvas.width - width);
+
+            obstacles.push({
+                x: x,
+                y: canvas.height,
+                width: width,
+                height: 30,
+                speed: obstacleSpeed
+            });
+        }
+
+        // Update player position
+        function updatePlayer() {
+            // Horizontal movement
+            if ((keys['ArrowLeft'] || keys['a'] || keys['A']) && player.x > 0) {
+                player.x -= player.speed;
+            }
+            if ((keys['ArrowRight'] || keys['d'] || keys['D']) && player.x < canvas.width - player.width) {
+                player.x += player.speed;
+            }
+
+            // Falling movement
+            player.y += player.fallSpeed;
+
+            // Wrap around vertically
+            if (player.y > canvas.height) {
+                player.y = -player.height;
+            }
+        }
+
+        // Update obstacles
+        function updateObstacles() {
+            // Move obstacles up (since player is falling down)
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].y -= obstacles[i].speed;
+
+                // Remove obstacles that go off screen
+                if (obstacles[i].y + obstacles[i].height < 0) {
+                    obstacles.splice(i, 1);
+                    score += 10;
+                    scoreElement.textContent = score;
+                }
+            }
+
+            // Create new obstacles
+            if (frameCount % obstacleFrequency === 0) {
+                createObstacle();
+            }
+
+            // Increase difficulty over time
+            if (score > 0 && score % 100 === 0 && obstacleFrequency > 30) {
+                obstacleFrequency -= 1;
+            }
+        }
+
+        // Check collision
+        function checkCollision() {
+            for (let obstacle of obstacles) {
+                if (player.x < obstacle.x + obstacle.width &&
+                    player.x + player.width > obstacle.x &&
+                    player.y < obstacle.y + obstacle.height &&
+                    player.y + player.height > obstacle.y) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Draw player
+        function drawPlayer() {
+            // Player glow effect
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#00ff88';
+
+            ctx.fillStyle = '#00ff88';
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+
+            // Reset shadow
+            ctx.shadowBlur = 0;
+        }
+
+        // Draw obstacles
+        function drawObstacles() {
+            ctx.fillStyle = '#ff3366';
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = '#ff3366';
+
+            for (let obstacle of obstacles) {
+                ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+            }
+
+            ctx.shadowBlur = 0;
+        }
+
+        // Draw game over screen
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#fff';
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 30);
+
+            ctx.font = '24px Arial';
+            ctx.fillText(`Final Score: ${score}`, canvas.width / 2, canvas.height / 2 + 20);
+
+            ctx.font = '20px Arial';
+            ctx.fillText('Press SPACE to restart', canvas.width / 2, canvas.height / 2 + 60);
+        }
+
+        // Game loop
+        function gameLoop() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            if (gameRunning) {
+                // Update
+                updatePlayer();
+                updateObstacles();
+
+                // Check collision
+                if (checkCollision()) {
+                    gameRunning = false;
+                }
+
+                // Draw
+                drawPlayer();
+                drawObstacles();
+
+                frameCount++;
+            } else {
+                // Draw everything one last time
+                drawPlayer();
+                drawObstacles();
+                drawGameOver();
+
+                // Listen for restart
+                document.addEventListener('keydown', function restart(e) {
+                    if (e.key === ' ') {
+                        // Reset game
+                        gameRunning = true;
+                        score = 0;
+                        frameCount = 0;
+                        obstacles.length = 0;
+                        player.x = canvas.width / 2 - 20;
+                        player.y = 50;
+                        obstacleFrequency = 90;
+                        scoreElement.textContent = score;
+
+                        document.removeEventListener('keydown', restart);
+                    }
+                });
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>
