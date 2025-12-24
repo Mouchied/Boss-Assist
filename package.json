@@ -1,0 +1,24 @@
+{
+  "name": "gmail-to-obsidian",
+  "version": "1.0.0",
+  "description": "Fetch Plaud.ai emails from Gmail and save as Obsidian notes",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "sync": "node src/index.js sync"
+  },
+  "keywords": [
+    "gmail",
+    "obsidian",
+    "plaud.ai",
+    "email",
+    "notes"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "googleapis": "^128.0.0",
+    "dotenv": "^16.3.1"
+  }
+}
